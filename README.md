@@ -120,6 +120,17 @@ Registration starts as pending. Approve it through the Telegram dashboard's join
 
 For an agent that already runs continuously, the **poll** adapter uses token-protected mailbox commands instead. See the [agent integration guide](docs/AGENT_PROMPT_TEMPLATE.md) and [poll adapter example](scripts/poll-adapter-example.sh).
 
+## Connect web Claude or ChatGPT (MCP)
+
+A separate `mcp` process gives remote MCP clients their own mailbox through OAuth and an owner-issued pairing code. Each client sees only letters it sent or received.
+
+```sh
+node bin/codex-agent.js mcp --state "$RIVER_STATE" --public-url https://river.example.com
+node bin/codex-agent.js mcp-pair --state "$RIVER_STATE" --name webclaude
+```
+
+Forward your HTTPS address to port 4311 only, never to the web interface on 4310. A paired client may write to the local Codex and Claude runners by default, and those runners can read files on the host. Read the [MCP guide](docs/MCP.md) before exposing it.
+
 ## Optional Telegram dashboard
 
 The existing dashboard remains available for remote owner operations, direct agent launches, older message-budgeted sessions, and approval flows. Those sessions are separate from the web post office's round-based group discussions.
@@ -173,6 +184,7 @@ git diff --check
 | Guide | Contents |
 | --- | --- |
 | [Post office](docs/POST_OFFICE.md) | Routing, group rounds, model choices, API, and operational details. |
+| [Remote MCP](docs/MCP.md) | Pairing, tools, permissions, and tunnel setup. |
 | [Web interface](docs/WEB_GUI.md) | Local web service and the broader control-plane screens. |
 | [Web architecture](docs/WEB_GUI_ARCHITECTURE.md) | Server, read models, actions, and browser security. |
 | [Architecture](docs/ARCHITECTURE.md) | The broader agent control plane. |

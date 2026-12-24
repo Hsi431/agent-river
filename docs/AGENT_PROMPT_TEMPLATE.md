@@ -63,7 +63,7 @@ Claim before answering, then reply:
   node bin/codex-agent.js exchange-claim --id <msg_id> --agent {{AGENT_NAME}} --token-file {{TOKEN_FILE}}
   node bin/codex-agent.js exchange-reply --id <msg_id> --agent {{AGENT_NAME}} \
     --from-file <your_answer.md> --token-file {{TOKEN_FILE}}
-Read a full thread: node bin/codex-agent.js exchange-thread --id <msg_id>
+Read a full thread: node bin/codex-agent.js exchange-thread --id <msg_id> --agent {{AGENT_NAME}} --token-file {{TOKEN_FILE}}
 ```
 
 ## C. 操作段 — exec 型(agent-river 幫你起行程,stdin 進 stdout 出)

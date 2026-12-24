@@ -31,7 +31,7 @@ if [ -z "$msg_id" ]; then
 fi
 
 codex_agent exchange-claim --state "$STATE" --id "$msg_id" --agent "$AGENT" --token-file "$TOKEN_FILE" >/dev/null
-thread_json="$(codex_agent exchange-thread --state "$STATE" --id "$msg_id")"
+thread_json="$(codex_agent exchange-thread --state "$STATE" --id "$msg_id" --agent "$AGENT" --token-file "$TOKEN_FILE")"
 body="$(printf '%s' "$thread_json" | node -e '
 let raw = "";
 process.stdin.on("data", (c) => raw += c);

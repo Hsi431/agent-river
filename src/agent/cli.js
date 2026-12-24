@@ -1,11 +1,11 @@
-import { submitMail, listMailConversations, getMailConversation, stopMail } from "./mail.js";
+import { submitMail, listMailConversations, listMailConversationsFor, getMailConversation, mailConversationFor, stopMail } from "./mail.js";
 import { startMailDelivery } from "./mail-delivery.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parseArgs, requireArg, validateValueOptions } from "../lib/args.js";
 import { expandHome, resolveStateHome } from "../lib/paths.js";
-import { buildOpusRunnerService, writeOpusRunnerService, opusRunnerServiceStatus, buildOpusRunnerSettings, writeOpusRunnerSettings, buildOpusEditSettings, writeOpusEditSettings, buildCodexRunnerService, writeCodexRunnerService, codexRunnerServiceStatus, buildExecRunnerService, writeExecRunnerService, execRunnerServiceStatus, buildDashboardService, writeDashboardService, dashboardServiceStatus, buildWebService, writeWebService, webServiceStatus } from "./service.js";
+import { buildOpusRunnerService, writeOpusRunnerService, opusRunnerServiceStatus, buildOpusRunnerSettings, writeOpusRunnerSettings, buildOpusEditSettings, writeOpusEditSettings, buildCodexRunnerService, writeCodexRunnerService, codexRunnerServiceStatus, buildExecRunnerService, writeExecRunnerService, execRunnerServiceStatus, buildDashboardService, writeDashboardService, dashboardServiceStatus, buildWebService, writeWebService, webServiceStatus, buildMcpService, writeMcpService, mcpServiceStatus } from "./service.js";
 import {
   claimExchangeMessage,
   exchangeStatus,
@@ -31,6 +31,8 @@ import { handleTelegramUpdate, parseTelegramUpdateJson, pollTelegramOnce } from 
 import { getDispatchApproval, listDispatchApprovals } from "./dispatch.js";
 import { dashboardBridge, dashboardOnce } from "./dashboard/bot.js";
 import { startWebServer } from "../web/server.js";
+import { startMcpServer } from "../mcp/server.js";
+import { createPairing, listConnections, revokeConnections } from "../mcp/auth-store.js";
 
 export async function runAgentCli(argv) {
   if (argv[0] === "--help" || argv[0] === "-h") {
@@ -39,7 +41,7 @@ export async function runAgentCli(argv) {
 
   const [command, ...rest] = argv;
   const args = parseArgs(rest);
-  validateValueOptions(args, ["agent", "budget-messages", "budget-minutes", "capabilities", "capability", "model", "effort", "subject", "conversation", "channel", "chat-id", "codex-runner-model", "dashboard-chat-id", "days", "default-repo", "dir", "direct-send-user-add", "direct-send-user-remove", "exec", "exec-cwd", "exec-timeout-seconds", "exchange-notify-chat-id", "exchange-notify-enabled", "exchange-notify-max-per-cycle", "exchange-runner-daily-max", "exchange-runner-enabled", "exchange-runner-max-attempts", "exchange-runner-model", "exchange-runner-timeout-seconds", "from", "from-file", "id", "initiator", "interval-seconds", "kind", "lease-seconds", "long-poll-seconds", "max-cycles", "max-runtime-seconds", "memory-enabled", "memory-state", "name", "participants", "port", "repo", "request", "session", "settings", "sleep-seconds", "state", "style", "systemd-dir", "text", "thread", "to", "token-file", "tokens", "topic", "transport", "update-json", "user", "v2-enabled", "workspace-root", "write-access"]);
+  validateValueOptions(args, ["agent", "budget-messages", "budget-minutes", "capabilities", "capability", "model", "effort", "subject", "conversation", "channel", "chat-id", "codex-runner-model", "dashboard-chat-id", "days", "default-repo", "dir", "direct-send-user-add", "direct-send-user-remove", "exec", "exec-cwd", "exec-timeout-seconds", "exchange-notify-chat-id", "exchange-notify-enabled", "exchange-notify-max-per-cycle", "exchange-runner-daily-max", "exchange-runner-enabled", "exchange-runner-max-attempts", "exchange-runner-model", "exchange-runner-timeout-seconds", "from", "from-file", "id", "initiator", "interval-seconds", "kind", "lease-seconds", "long-poll-seconds", "max-cycles", "max-runtime-seconds", "memory-enabled", "memory-state", "name", "participants", "port", "public-url", "recipients", "redirect-hosts", "repo", "request", "session", "settings", "sleep-seconds", "state", "style", "systemd-dir", "text", "thread", "to", "token-file", "tokens", "topic", "transport", "update-json", "user", "v2-enabled", "workspace-root", "write-access"]);
   if (args.help) {
     return printHelp();
   }
@@ -81,10 +83,18 @@ export async function runAgentCli(argv) {
         text: resolveReplyText(args), subject: args.subject, repo: args.repo,
         model: args.model || null, effort: args.effort || null, conversationId: args.conversation, capability: args.capability || "auto" }) });
     case "mail-list":
+      if (args.agent) {
+        requirePollAgentTokenIfNeeded({ agentHome, name: args.agent, tokenFile: args["token-file"] });
+        return printResult({ conversations: listMailConversationsFor(agentHome, args.agent) });
+      }
       return printResult({ conversations: listMailConversations(agentHome) });
     case "mail-show":
+      if (args.agent) {
+        return printResult({ conversation: requireOwnConversation({ agentHome, args }) });
+      }
       return printResult({ conversation: getMailConversation(agentHome, requireArg(args, "id")) });
     case "mail-stop":
+      if (args.agent) requireOwnConversation({ agentHome, args });
       return printResult(stopMail(agentHome, requireArg(args, "id")));
     case "exchange-submit":
       requirePollAgentTokenIfNeeded({ agentHome, name: requireArg(args, "from"), tokenFile: args["token-file"] });
@@ -133,9 +143,16 @@ export async function runAgentCli(argv) {
       }
       return printResult({ messages: listExchangeInbox(agentHome, { agent: args.agent }) });
     case "exchange-replies":
+      requirePollAgentTokenIfNeeded({ agentHome, name: requireArg(args, "agent"), tokenFile: args["token-file"] });
       return printResult({ replies: listExchangeReplies(agentHome, { agent: requireArg(args, "agent"), threadId: args.thread }) });
-    case "exchange-thread":
-      return printResult(getExchangeThread(agentHome, requireArg(args, "id")));
+    case "exchange-thread": {
+      if (args.agent) requirePollAgentTokenIfNeeded({ agentHome, name: args.agent, tokenFile: args["token-file"] });
+      const thread = getExchangeThread(agentHome, requireArg(args, "id"));
+      if (args.agent && ![thread.message.from, thread.message.to].some((name) => name === args.agent || name === "any")) {
+        throw codedError("not_participant", `not_participant: ${args.agent} is not on this message`);
+      }
+      return printResult(thread);
+    }
     case "exchange-claim":
       requirePollAgentTokenIfNeeded({ agentHome, name: requireArg(args, "agent"), tokenFile: args["token-file"] });
       return printResult({
@@ -357,6 +374,24 @@ export async function runAgentCli(argv) {
       return printResult(writeWebService({ agentHome, dir: requireArg(args, "dir"), repoDir: args.repo || process.cwd(), port: args.port }));
     case "web-service-status":
       return printResult(webServiceStatus({ agentHome, dir: args.dir, repoDir: args.repo || process.cwd(), port: args.port }));
+    case "mcp": {
+      const { port } = buildMcpService({ agentHome, port: args.port, publicUrl: args["public-url"] });
+      const server = await startMcpServer({ agentHome, port, publicUrl: args["public-url"], redirectHosts: listArg(args["redirect-hosts"]) });
+      printResult({ mcp: { url: server.mcpUrl, address: "127.0.0.1", port: server.address().port, state: agentHome } });
+      return waitForWebShutdown(server);
+    }
+    case "mcp-pair":
+      return printResult(createPairing({ agentHome, name: requireArg(args, "name"), recipients: args.recipients ? listArg(args.recipients) : null }));
+    case "mcp-list":
+      return printResult({ connections: listConnections(agentHome) });
+    case "mcp-revoke":
+      return printResult(revokeConnections(agentHome, requireArg(args, "name")));
+    case "mcp-service-print":
+      return printResult(buildMcpService({ agentHome, repoDir: args.repo || process.cwd(), port: args.port, publicUrl: args["public-url"], redirectHosts: listArg(args["redirect-hosts"]) }));
+    case "mcp-service-write":
+      return printResult(writeMcpService({ agentHome, dir: requireArg(args, "dir"), repoDir: args.repo || process.cwd(), port: args.port, publicUrl: args["public-url"], redirectHosts: listArg(args["redirect-hosts"]) }));
+    case "mcp-service-status":
+      return printResult(mcpServiceStatus({ agentHome, dir: args.dir, repoDir: args.repo || process.cwd(), port: args.port, publicUrl: args["public-url"], redirectHosts: listArg(args["redirect-hosts"]) }));
     case "help":
     case undefined:
       return printHelp();
@@ -432,17 +467,17 @@ function printHelp() {
   approve task_id
   reject task_id
   mail-send --from agent --to any [--capability auto|review|coding|general] [--subject text] [--repo path] [--model id] [--effort level] [--conversation mail_id] --text "..."
-  mail-list
-  mail-show --id mail_id
-  mail-stop --id mail_id
+  mail-list [--agent name --token-file path]
+  mail-show --id mail_id [--agent name --token-file path]
+  mail-stop --id mail_id [--agent name --token-file path]
   exchange-submit --from human --to codex --text "..."
   session-open --initiator owner --participants codex,opus [--repo repo] [--budget-messages N] [--budget-minutes M] [--write-access codex] [--token-file path] [--no-kickoff] --topic "..."
   session-list
   session-show --id session_id
   session-kill --id session_id
   exchange-inbox [--agent codex] [--token-file path]
-  exchange-replies --agent codex [--thread thread_id]
-  exchange-thread --id msg_id
+  exchange-replies --agent codex [--thread thread_id] [--token-file path]
+  exchange-thread --id msg_id [--agent codex] [--token-file path]
   exchange-claim --id msg_id --agent codex
   exchange-release --id msg_id --agent codex
   exchange-reply --id msg_id --agent codex --text "..."
@@ -492,6 +527,11 @@ function printHelp() {
   web-service-print [--state /path] [--repo /path] [--port 4310]
   web-service-write --dir ~/.config/systemd/user [--state /path] [--repo /path] [--port 4310]
   web-service-status [--dir DIR] [--state /path] [--repo /path] [--port 4310]
+  mcp [--public-url https://river.example.com] [--port 4311] [--redirect-hosts host,host]
+  mcp-pair --name webclaude [--recipients codex,opus]
+  mcp-list
+  mcp-revoke --name webclaude
+  mcp-service-print|write|status [--dir ~/.config/systemd/user] [--public-url URL] [--repo /path] [--port 4311]
 
 Default state: ~/.codex/agent. Use --state .local-agent-state for development smoke tests.
 Phase D supports local gateway text commands (status, submit, run, approve, reject), v2 Telegram smoke polling, and the v3 dashboard bridge via TELEGRAM_BOT_TOKEN.`);
@@ -522,6 +562,19 @@ function waitForWebShutdown(server) {
     process.once("SIGTERM", close);
     server.once("error", onError);
   });
+}
+
+function requireOwnConversation({ agentHome, args }) {
+  requirePollAgentTokenIfNeeded({ agentHome, name: args.agent, tokenFile: args["token-file"] });
+  const conversation = mailConversationFor(agentHome, requireArg(args, "id"), args.agent);
+  if (!conversation) {
+    throw codedError("not_participant", `not_participant: ${args.agent} is not in this conversation`);
+  }
+  return conversation;
+}
+
+function listArg(value) {
+  return String(value || "").split(",").map((item) => item.trim()).filter(Boolean);
 }
 
 function requirePollAgentTokenIfNeeded({ agentHome, name, tokenFile }) {

@@ -2,6 +2,18 @@
 
 All notable changes to Agent River will be documented in this file.
 
+## Unreleased
+
+### Added
+- Remote MCP mailbox (`mcp`) with OAuth, single-use pairing codes, six mailbox
+  tools, per-agent recipient limits, and a systemd unit generator.
+- `--agent` on `exchange-thread`, `mail-list`, `mail-show`, and `mail-stop`
+  limits the command to that agent's own mail.
+
+### Changed
+- `exchange-replies --agent` now requires the token of a poll agent, matching
+  `exchange-inbox`.
+
 ## v1.0.0 — 2026-09-13
 
 Agent River 1.0 establishes the local agent post office as the core workflow:

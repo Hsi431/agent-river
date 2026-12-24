@@ -310,6 +310,34 @@ export function getMailConversation(agentHome, id) {
     summary: replies.at(-1)?.text || mail[0].text };
 }
 
+// One participant's view: only letters it sent or received, plus replies to them.
+// Peers' side conversations and runner error text stay with the owner.
+export function mailConversationFor(agentHome, id, agent) {
+  const thread = getMailConversation(agentHome, id);
+  const letters = thread?.letters.filter((m) => m.from === agent || m.to === agent) || [];
+  if (!letters.length) return null;
+  const visible = new Set(letters.map((m) => m.id));
+  const timeline = thread.timeline
+    .filter((e) => ["request", "result"].includes(e.type) ? visible.has(e.id) : e.type === "reply" && visible.has(e.message_id))
+    .map(({ id, type, from, to, text, created_at, status, message_id }) => ({ id, type, from, to, text, created_at, status, message_id }));
+  const pending = letters.filter((m) => !["completed", "reassigned"].includes(m.status)).map((m) => m.status);
+  return {
+    id,
+    subject: letters[0].subject || letters[0].text.slice(0, 80),
+    from: letters[0].from,
+    participants: [...new Set(letters.flatMap((m) => [m.from, m.to]))],
+    status: thread.stopped ? "stopped" : pending.find((s) => s === "working") || pending.find((s) => s === "failed") || pending[0] || "completed",
+    updatedAt: timeline.at(-1).created_at,
+    timeline,
+  };
+}
+
+export function listMailConversationsFor(agentHome, agent) {
+  return [...new Set(messages(agentHome).filter((m) => m.from === agent || m.to === agent).map((m) => m.thread_id))]
+    .map((id) => mailConversationFor(agentHome, id, agent))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
 export function submitMail(options) {
   return withMailLock(options.agentHome, () => submitMailUnlocked(options));
 }

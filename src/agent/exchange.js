@@ -252,6 +252,23 @@ function replyExchangeMessageUnlocked({ agentHome, id, agent, text }) {
   return { message, reply };
 }
 
+// A result letter that answers the agent's own top-level request needs no reply.
+// Closing the claim without writing one keeps the peer's answer as the last word.
+function acknowledgeMailResultUnlocked({ agentHome, id, agent }) {
+  const agentId = requireEnabledAgent(agentHome, agent);
+  const message = findExchangeMessage(agentHome, id);
+  const claim = latestExchangeClaims(agentHome).get(id);
+  if (!isActiveClaim(claim) || claim.agent_id !== agentId) {
+    throw new Error(`Exchange message is not claimed by ${agentId}: ${id}`);
+  }
+  if (message.mail?.kind !== "result" || message.mail.return_message_id) {
+    throw new Error("Only a final result can be acknowledged without a reply");
+  }
+  const event = { message_id: id, agent_id: agentId, status: "completed", acknowledged: true, completed_at: new Date().toISOString() };
+  appendJsonl(agentPaths(agentHome).exchangeClaims, event);
+  return { message, claim: event };
+}
+
 export function listExchangeReplies(agentHome, { agent, threadId } = {}) {
   const requester = requireName(agent, "agent");
   const messages = readJsonl(agentPaths(agentHome).exchangeMessages);
@@ -460,4 +477,8 @@ export function claimExchangeMessage(options) {
 
 export function replyExchangeMessage(options) {
   return withMailLock(options.agentHome, () => replyExchangeMessageUnlocked(options));
+}
+
+export function acknowledgeMailResult(options) {
+  return withMailLock(options.agentHome, () => acknowledgeMailResultUnlocked(options));
 }

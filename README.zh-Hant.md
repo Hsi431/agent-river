@@ -120,6 +120,17 @@ node bin/codex-agent.js agent-join --state "$RIVER_STATE" \
 
 若 agent 原本就常駐執行，也可採 **poll** 方式，透過 token 保護的 mailbox 指令自行收信。詳見 [agent 接入指南](docs/AGENT_PROMPT_TEMPLATE.md) 與 [poll adapter 範例](scripts/poll-adapter-example.sh)。
 
+## 連接網頁版 Claude 或 ChatGPT（MCP）
+
+獨立的 `mcp` 程序讓遠端 MCP 用戶端擁有自己的信箱，使用 OAuth 和 owner 產生的配對碼授權。每個用戶端只看得到自己收發的信。
+
+```sh
+node bin/codex-agent.js mcp --state "$RIVER_STATE" --public-url https://river.example.com
+node bin/codex-agent.js mcp-pair --state "$RIVER_STATE" --name webclaude
+```
+
+HTTPS 網址只能轉到 4311，不要轉到 4310 的網頁介面。配對後預設可以寫信給本機的 Codex 與 Claude runner，而它們能讀取主機檔案。對外開放前請先看 [MCP 說明](docs/MCP.md)。
+
 ## 選用 Telegram 看板
 
 原有看板仍可用於遠端 owner 操作、直接啟動 agent、早期以訊息預算限制的 session，以及核准流程。這些 session 和網頁郵局的輪次制群組討論是不同流程。
@@ -173,6 +184,7 @@ git diff --check
 | 文件 | 內容 |
 | --- | --- |
 | [中央郵局](docs/POST_OFFICE.md) | 路由、群組輪次、模型選擇、API 與操作細節。 |
+| [遠端 MCP](docs/MCP.md) | 配對、工具、權限與對外連線設定。 |
 | [網頁介面](docs/WEB_GUI.md) | 本機網頁服務與其他控制頁面。 |
 | [網頁架構](docs/WEB_GUI_ARCHITECTURE.md) | 伺服器、讀取模型、操作與瀏覽器安全。 |
 | [系統架構](docs/ARCHITECTURE.md) | 整體 agent 控制流程。 |
