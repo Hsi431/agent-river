@@ -164,6 +164,12 @@ export function verifyAgentToken(agentHome, name, token) {
   return crypto.timingSafeEqual(expectedBuffer, providedBuffer);
 }
 
+export function findPollAgentByToken(agentHome, token) {
+  if (!token) return null;
+  return listRegisteredAgents(agentHome).find((agent) => agent.status === "active" && agent.style === "poll"
+    && verifyAgentToken(agentHome, agent.name, token)) || null;
+}
+
 export function agentTokenPath(agentHome, name) {
   return path.join(agentPaths(agentHome).agentTokensDir, `${normalizeAgentName(name)}.token`);
 }

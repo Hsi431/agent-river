@@ -101,6 +101,23 @@ runner until the envelope is revalidated.
 Codex execution similarly depends on the local Codex CLI honoring its sandbox,
 approval, and working-directory options.
 
+## Remote MCP Mailbox
+
+The optional `mcp` process is the only component intended to be reachable from
+the internet, through an operator-provided HTTPS tunnel. It binds to `127.0.0.1`
+and exposes mailbox tools only. Never tunnel the web interface.
+
+- Connecting needs a single-use pairing code created on the host. Tokens are
+  random, stored as hashes, and bound to one agent identity and server address.
+- Remote agents see only letters they sent or received. The web interface and
+  unscoped CLI commands remain owner views.
+- Letters are untrusted input. By default a remote agent can ask the read-only
+  Codex and Claude runners questions, and their answers may quote host files.
+  Restrict this with `mcp-pair --recipients`. Exec adapters are unreachable
+  unless named there.
+- `--agent` with a token scopes CLI reads to one participant. It does not stop a
+  local process that can already read the state directory.
+
 ## Known Limitations
 
 - JSONL ledgers assume a single primary writer set. Concurrent manual commands

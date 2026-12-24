@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { normalizePublicUrl } from "../mcp/server.js";
 import { defaultRunnerSettingsPath, defaultOpusEditSettingsPath } from "./exchange-runner.js";
 
 const ENV_FILE = "%h/.config/codex-agent/telegram.env";
@@ -607,4 +608,47 @@ function normalizeWebPort(value) {
     throw new Error("Web port must be an integer between 1 and 65535");
   }
   return port;
+}
+
+// ── Remote MCP mailbox service ───────────────────────────────────────────────
+const MCP_SERVICE_NAME = "codex-agent-mcp.service";
+const DEFAULT_MCP_PORT = 4311;
+
+export function buildMcpService({ agentHome, repoDir = process.cwd(), nodePath = process.execPath, port, publicUrl = null, redirectHosts = [] } = {}) {
+  if (!agentHome) throw new Error("Missing agentHome");
+  const mcpPort = Number(port ?? DEFAULT_MCP_PORT);
+  if (!Number.isInteger(mcpPort) || mcpPort < 1 || mcpPort > 65535) throw new Error("MCP port must be an integer between 1 and 65535");
+  const args = [path.join(repoDir, "bin", "codex-agent.js"), "mcp", "--state", agentHome, "--port", String(mcpPort)];
+  if (publicUrl) args.push("--public-url", normalizePublicUrl(publicUrl));
+  if (redirectHosts.length) args.push("--redirect-hosts", redirectHosts.join(","));
+  const unit = [
+    "[Unit]", "Description=Agent River remote MCP mailbox", "",
+    "[Service]", "Type=simple", `WorkingDirectory=${repoDir}`, `Environment=PATH=${SERVICE_PATH}`,
+    `ExecStart=${nodePath} ${args.join(" ")}`, "Restart=on-failure", "RestartSec=5", "",
+    "[Install]", "WantedBy=default.target", "",
+  ].join("\n");
+  return { unit_name: MCP_SERVICE_NAME, bind_address: "127.0.0.1", port: mcpPort, unit };
+}
+
+export function writeMcpService({ dir, ...options } = {}) {
+  if (!dir) throw new Error("Missing required --dir");
+  const built = buildMcpService(options);
+  fs.mkdirSync(dir, { recursive: true });
+  const unitPath = path.join(dir, built.unit_name);
+  fs.writeFileSync(unitPath, built.unit);
+  return { unit_path: unitPath, unit_name: built.unit_name, bind_address: built.bind_address, port: built.port,
+    note: "File written but NOT enabled. This tool never runs systemctl.", next_steps: mcpServiceStatus({ dir, ...options }).commands };
+}
+
+export function mcpServiceStatus({ dir, ...options } = {}) {
+  const targetDir = dir || path.join(os.homedir(), ".config", "systemd", "user");
+  const built = buildMcpService(options);
+  const unitPath = path.join(targetDir, MCP_SERVICE_NAME);
+  return {
+    dir: targetDir, unit: { name: MCP_SERVICE_NAME, path: unitPath, ...fileDrift(unitPath, built.unit) },
+    bind_address: built.bind_address, port: built.port,
+    note: "File is generated only; this tool never runs systemctl, enables, or starts anything.",
+    commands: { reload: "systemctl --user daemon-reload", enable: `systemctl --user enable --now ${MCP_SERVICE_NAME}`,
+      disable: `systemctl --user disable --now ${MCP_SERVICE_NAME}`, logs: `journalctl --user -u ${MCP_SERVICE_NAME}` },
+  };
 }
